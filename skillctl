@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# skillctl — install/uninstall personal skills from this repo into ~/.claude/skills
+# Usage: ./skillctl list | install <name|all> | uninstall <name|all> | status
+set -euo pipefail
+REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
+SRC="$REPO/skills"
+DEST="${SKILLS_DIR:-$HOME/.claude/skills}"
+
+names() { ls -1 "$SRC" 2>/dev/null | while read -r d; do [ -f "$SRC/$d/SKILL.md" ] && echo "$d"; done; }
+
+cmd="${1:-}"
+case "$cmd" in
+  list) names ;;
+  status)
+    mkdir -p "$DEST"
+    for n in $(names); do
+      t="$DEST/$n"
+      if [ -L "$t" ] && [ "$(readlink -f "$t")" = "$(readlink -f "$SRC/$n")" ]; then
+        echo "installed   $n"
+      elif [ -e "$t" ]; then
+        echo "other       $n (exists at $t, not linked here)"
+      else
+        echo "missing     $n"
+      fi
+    done ;;
+  install)
+    [ $# -ge 2 ] || { echo "usage: skillctl install <name|all>" >&2; exit 2; }
+    mkdir -p "$DEST"
+    todo="$(names)"
+    [ "$2" = "all" ] || todo="$2"
+    for n in $todo; do
+      [ -f "$SRC/$n/SKILL.md" ] || { echo "unknown skill: $n" >&2; exit 1; }
+      t="$DEST/$n"
+      if [ -e "$t" ] && [ ! -L "$t" ]; then rm -rf "$t"; fi
+      ln -sfn "$SRC/$n" "$t"
+      echo "installed $n -> $t"
+    done ;;
+  uninstall)
+    [ $# -ge 2 ] || { echo "usage: skillctl uninstall <name|all>" >&2; exit 2; }
+    todo="$(names)"
+    [ "$2" = "all" ] || todo="$2"
+    for n in $todo; do
+      t="$DEST/$n"
+      if [ -L "$t" ] && [ "$(readlink -f "$t")" = "$(readlink -f "$SRC/$n")" ]; then
+        rm -f "$t"; echo "uninstalled $n"
+      elif [ -e "$t" ]; then
+        echo "skip $n: $t is not a link into this repo" >&2
+      else
+        echo "not installed: $n"
+      fi
+    done ;;
+  *) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac
